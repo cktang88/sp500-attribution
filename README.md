@@ -35,10 +35,11 @@ Then open the local URL shown by Streamlit (usually `http://localhost:8501`).
 ## Notes on Method
 
 - We pull current S&P 500 constituent weights and historical prices.
-- Contribution is estimated as:
-  - `stock_contribution ~= current_weight * stock_total_return`
+- For top-constituent attribution, we use a time-varying weight path:
+  - back-solve daily historical weights from current weights using daily returns
+  - aggregate daily contribution as `lagged_weight * daily_return`
 - Share of S&P performance is:
   - `stock_contribution / S&P_total_return`
-- New-stock simulation assumes the new stock takes your selected weight and all existing stocks scale down proportionally.
+- New-stock simulation uses a daily drift model (not static one-period weighting).
 
-This is a practical approximation, not exact historical index attribution. Exact attribution would require historical index membership plus daily historical weights.
+This is a practical approximation, not exact historical index attribution. Exact attribution would require official daily S&P 500 membership and float-adjusted share counts for all constituents.

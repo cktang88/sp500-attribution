@@ -174,8 +174,8 @@ def run_app() -> None:
         else:
             new_weight = inputs.new_weight_pct / 100.0
             simulated_index_return, new_share = simulate_new_stock_impact(
-                sp500_return=sp500_return,
-                new_stock_return=new_stock_return,
+                benchmark_prices=prices[S_AND_P_INDEX],
+                new_stock_prices=prices[new_ticker],
                 new_weight=new_weight,
             )
 
@@ -194,8 +194,12 @@ def run_app() -> None:
 
     st.markdown("---")
     st.caption(
-        "Note: This is an approximation using current constituent weights and historical price returns. "
-        "True historical index attribution needs historical constituent membership and daily weights."
+        "Method: contributions use time-varying daily weights back-solved from current weights and returns "
+        "(captures weight drift/rebalancing effects better than static weights)."
+    )
+    st.caption(
+        "Still approximate: exact historical attribution needs official daily constituent membership and "
+        "float-adjusted share counts for all S&P 500 names."
     )
     st.caption(
         "Data cache: files are stored in `.cache/` "
