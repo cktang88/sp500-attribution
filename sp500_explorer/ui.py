@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -30,6 +31,8 @@ class SidebarInputs:
     end_date: date
     start_date: date
     force_refresh: bool
+    sort_column: str
+    sort_ascending: bool
     new_ticker_raw: str
     new_weight_pct: float
 
@@ -52,6 +55,16 @@ def render_sidebar() -> SidebarInputs:
             value=False,
             help="If off, cached local files in .cache/ are reused until TTL expiry.",
         )
+        sort_options = {
+            "Contribution (Pct Points)": "contribution",
+            "Share of S&P Return (%)": "share_of_sp500_pct",
+            "Stock Return (%)": "stock_return",
+            "Index Weight (%)": "weight",
+            "Ticker": "symbol",
+            "Company": "company",
+        }
+        sort_label = st.selectbox("Sort table/chart by", options=list(sort_options.keys()), index=0)
+        sort_ascending = st.checkbox("Sort ascending", value=False)
 
         st.markdown("---")
         st.subheader("Add a Hypothetical New Stock")
@@ -70,31 +83,24 @@ def render_sidebar() -> SidebarInputs:
         end_date=end_date,
         start_date=start_date,
         force_refresh=force_refresh,
+        sort_column=sort_options[sort_label],
+        sort_ascending=sort_ascending,
         new_ticker_raw=new_ticker_raw,
         new_weight_pct=new_weight_pct,
     )
 
 
 def format_contribution_table(contrib_df: pd.DataFrame) -> pd.DataFrame:
-    display_df = contrib_df[
-        ["symbol", "company", "weight", "stock_return", "contribution", "share_of_sp500_pct"]
-    ].copy()
-    display_df = display_df.rename(
-        columns={
-            "symbol": "Ticker",
-            "company": "Company",
-            "weight": "Index Weight",
-            "stock_return": "Stock Return",
-            "contribution": "Contribution (Pct Points)",
-            "share_of_sp500_pct": "Share of S&P Return (%)",
+    return pd.DataFrame(
+        {
+            "Ticker": contrib_df["symbol"],
+            "Company": contrib_df["company"],
+            "Index Weight (%)": contrib_df["weight"] * 100.0,
+            "Stock Return (%)": contrib_df["stock_return"] * 100.0,
+            "Contribution (Pct Points)": contrib_df["contribution"] * 100.0,
+            "Share of S&P Return (%)": contrib_df["share_of_sp500_pct"],
         }
     )
-    for col in ["Index Weight", "Stock Return", "Contribution (Pct Points)"]:
-        display_df[col] = display_df[col].map(lambda v: f"{v * 100:,.2f}%")
-    display_df["Share of S&P Return (%)"] = display_df["Share of S&P Return (%)"].map(
-        lambda v: "N/A" if pd.isna(v) else f"{v:,.2f}%"
-    )
-    return display_df
 
 
 def run_app() -> None:
@@ -148,6 +154,11 @@ def run_app() -> None:
 
     coverage_weight = contrib_df["weight"].sum()
     top_contrib = contrib_df["contribution"].sum()
+    contrib_df_sorted = contrib_df.sort_values(
+        inputs.sort_column,
+        ascending=inputs.sort_ascending,
+        kind="mergesort",
+    ).reset_index(drop=True)
 
     col1, col2, col3 = st.columns(3)
     col1.metric("S&P 500 Total Return", fmt_pct(sp500_return))
@@ -155,8 +166,39 @@ def run_app() -> None:
     col3.metric(f"Top {inputs.top_n} Weight Coverage", fmt_pct(coverage_weight))
 
     st.subheader(f"Top {inputs.top_n} Constituents: Contribution View")
-    st.dataframe(format_contribution_table(contrib_df), width="stretch", hide_index=True)
-    st.bar_chart(contrib_df[["symbol", "share_of_sp500_pct"]].set_index("symbol"))
+    st.dataframe(
+        format_contribution_table(contrib_df_sorted),
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "Index Weight (%)": st.column_config.NumberColumn(format="%.2f%%"),
+            "Stock Return (%)": st.column_config.NumberColumn(format="%.2f%%"),
+            "Contribution (Pct Points)": st.column_config.NumberColumn(format="%.2f"),
+            "Share of S&P Return (%)": st.column_config.NumberColumn(format="%.2f%%"),
+        },
+    )
+
+    chart_df = pd.DataFrame(
+        {
+            "Ticker": contrib_df_sorted["symbol"],
+            "Share of S&P Return (%)": contrib_df_sorted["share_of_sp500_pct"],
+        }
+    )
+    ticker_order = chart_df["Ticker"].tolist()
+    chart = (
+        alt.Chart(chart_df)
+        .mark_bar()
+        .encode(
+            x=alt.X("Ticker:N", sort=ticker_order, title="Ticker", axis=alt.Axis(labelAngle=-35)),
+            y=alt.Y("Share of S&P Return (%):Q", title="Share of S&P Return (%)"),
+            tooltip=[
+                alt.Tooltip("Ticker:N"),
+                alt.Tooltip("Share of S&P Return (%):Q", format=".2f"),
+            ],
+        )
+        .properties(height=360)
+    )
+    st.altair_chart(chart, width="stretch")
 
     st.markdown("---")
     st.subheader("Hypothetical New Stock Impact")
